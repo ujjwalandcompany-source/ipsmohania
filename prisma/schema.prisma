@@ -1,0 +1,374 @@
+// IPS Mohania School - Production Database Schema
+// Version: 2.0.0 - Full production-ready schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enumerations ────────────────────────────────────────────────────────────
+
+enum UserRole {
+  ADMIN
+  SUPERADMIN
+}
+
+enum NoticeStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum NoticeCategory {
+  GENERAL
+  ACADEMIC
+  EXAMINATION
+  ADMISSION
+  HOLIDAY
+  EVENT
+  TRANSPORT
+  URGENT
+}
+
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum FormStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum GalleryCategory {
+  CAMPUS
+  CLASSROOM
+  EVENTS
+  SPORTS
+  CULTURAL
+  ACHIEVEMENTS
+  CELEBRATIONS
+  GENERAL
+}
+
+enum AdmissionStatus {
+  NEW
+  UNDER_REVIEW
+  CONTACTED
+  DOCUMENTS_REQUESTED
+  INTERVIEW_SCHEDULED
+  ACCEPTED
+  WAITLISTED
+  REJECTED
+  WITHDRAWN
+  CLOSED
+}
+
+enum EnquiryStatus {
+  NEW
+  IN_PROGRESS
+  RESOLVED
+  SPAM
+  ARCHIVED
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  STATUS_CHANGE
+  LOGIN
+  LOGOUT
+  PUBLISH
+  UNPUBLISH
+}
+
+enum MediaType {
+  IMAGE
+  DOCUMENT
+  VIDEO
+}
+
+// ─── Core Models ─────────────────────────────────────────────────────────────
+
+model User {
+  id        String   @id @default(cuid())
+  username  String   @unique
+  password  String
+  role      UserRole @default(ADMIN)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  notices         Notice[]
+  events          Event[]
+  galleryItems    GalleryItem[]
+  forms           RegistrationForm[]
+  auditLogs       AuditLog[]
+  admissionNotes  AdmissionNote[]
+  enquiryNotes    EnquiryNote[]
+
+  @@map("users")
+}
+
+model WebsiteData {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("website_data")
+}
+
+// ─── Notice System ────────────────────────────────────────────────────────────
+
+model Notice {
+  id          String         @id @default(cuid())
+  title       String
+  content     String?
+  category    NoticeCategory @default(GENERAL)
+  status      NoticeStatus   @default(DRAFT)
+  isPinned    Boolean        @default(false)
+  isUrgent    Boolean        @default(false)
+  publishedAt DateTime?
+  expiresAt   DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  authorId    String
+  author      User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  attachments NoticeAttachment[]
+
+  @@index([status, isPinned])
+  @@index([category])
+  @@index([publishedAt])
+  @@map("notices")
+}
+
+model NoticeAttachment {
+  id        String   @id @default(cuid())
+  noticeId  String
+  notice    Notice   @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  label     String
+  url       String
+  fileType  String   // e.g., "pdf", "docx", "jpg"
+  fileSize  Int?     // bytes
+  createdAt DateTime @default(now())
+
+  @@index([noticeId])
+  @@map("notice_attachments")
+}
+
+// ─── Event System ─────────────────────────────────────────────────────────────
+
+model Event {
+  id          String      @id @default(cuid())
+  title       String
+  description String?
+  date        DateTime
+  endDate     DateTime?
+  location    String?
+  imageUrl    String?
+  status      EventStatus @default(DRAFT)
+  category    String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  authorId    String
+  author      User        @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([date])
+  @@index([status])
+  @@map("events")
+}
+
+// ─── Gallery System ───────────────────────────────────────────────────────────
+
+model GalleryItem {
+  id          String          @id @default(cuid())
+  title       String
+  imageUrl    String
+  cloudinaryId String?
+  category    GalleryCategory @default(GENERAL)
+  description String?
+  isPublished Boolean         @default(true)
+  sortOrder   Int             @default(0)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  uploadedById String
+  uploadedBy   User           @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+
+  @@index([category, isPublished])
+  @@map("gallery_items")
+}
+
+// ─── Registration Forms System ────────────────────────────────────────────────
+
+model RegistrationForm {
+  id          String     @id @default(cuid())
+  title       String
+  description String?
+  embedCode   String
+  status      FormStatus @default(ACTIVE)
+  openDate    DateTime?
+  closeDate   DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  createdById String
+  createdBy   User       @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@map("registration_forms")
+}
+
+// ─── Admission Request System ─────────────────────────────────────────────────
+
+model AdmissionRequest {
+  id              String          @id @default(cuid())
+  referenceNumber String          @unique
+  
+  // Student Information
+  studentName     String
+  dateOfBirth     DateTime
+  gender          String
+  applyingForClass String
+  currentSchool   String?
+  academicYear    String
+  
+  // Guardian Information
+  guardianName    String
+  relationship    String
+  mobileNumber    String
+  email           String?
+  city            String?
+  preferredContact String?        // "phone" | "email" | "whatsapp"
+  
+  // Additional
+  hasSibling      Boolean        @default(false)
+  siblingDetails  String?
+  message         String?
+  
+  // System
+  status          AdmissionStatus @default(NEW)
+  source          String?         @default("website")
+  submittedAt     DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  notes           AdmissionNote[]
+  statusHistory   AdmissionStatusHistory[]
+
+  @@index([status])
+  @@index([submittedAt])
+  @@index([applyingForClass])
+  @@map("admission_requests")
+}
+
+model AdmissionStatusHistory {
+  id                 String           @id @default(cuid())
+  admissionRequestId String
+  admissionRequest   AdmissionRequest @relation(fields: [admissionRequestId], references: [id], onDelete: Cascade)
+  fromStatus         AdmissionStatus?
+  toStatus           AdmissionStatus
+  changedAt          DateTime         @default(now())
+  changedById        String?
+  reason             String?
+
+  @@index([admissionRequestId])
+  @@map("admission_status_history")
+}
+
+model AdmissionNote {
+  id                 String           @id @default(cuid())
+  admissionRequestId String
+  admissionRequest   AdmissionRequest @relation(fields: [admissionRequestId], references: [id], onDelete: Cascade)
+  content            String
+  createdAt          DateTime         @default(now())
+  authorId           String
+  author             User             @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([admissionRequestId])
+  @@map("admission_notes")
+}
+
+// ─── Contact Enquiry System ───────────────────────────────────────────────────
+
+model ContactEnquiry {
+  id        String        @id @default(cuid())
+  name      String
+  email     String?
+  phone     String?
+  category  String?       // "General", "Admissions", "Academics", "Other"
+  message   String
+  status    EnquiryStatus @default(NEW)
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  notes     EnquiryNote[]
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("contact_enquiries")
+}
+
+model EnquiryNote {
+  id        String         @id @default(cuid())
+  enquiryId String
+  enquiry   ContactEnquiry @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  content   String
+  createdAt DateTime       @default(now())
+  authorId  String
+  author    User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([enquiryId])
+  @@map("enquiry_notes")
+}
+
+// ─── Audit Log System ─────────────────────────────────────────────────────────
+
+model AuditLog {
+  id         String      @id @default(cuid())
+  action     AuditAction
+  entity     String      // "Notice", "Event", "AdmissionRequest", etc.
+  entityId   String?
+  summary    String
+  metadata   Json?       // Additional safe context (NOT passwords/tokens)
+  performedAt DateTime   @default(now())
+  
+  userId     String?
+  user       User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([userId])
+  @@index([performedAt])
+  @@map("audit_logs")
+}
+
+// ─── Media Asset Registry ─────────────────────────────────────────────────────
+
+model MediaAsset {
+  id           String    @id @default(cuid())
+  cloudinaryId String    @unique
+  url          String
+  secureUrl    String
+  mediaType    MediaType @default(IMAGE)
+  format       String
+  sizeBytes    Int?
+  width        Int?
+  height       Int?
+  folder       String?   // "gallery", "events", "notices"
+  altText      String?
+  uploadedAt   DateTime  @default(now())
+  uploadedById String?
+
+  @@index([mediaType])
+  @@index([folder])
+  @@map("media_assets")
+}
